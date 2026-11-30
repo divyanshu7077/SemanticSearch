@@ -1,106 +1,172 @@
-SemanticSearch — Semantic Search & Personalized Recommendations
-A Python backend for hybrid document retrieval and personalized content discovery. The service combines BM25 keyword ranking with semantic vector search and recommends unseen documents using individual user interactions.
+# SemanticSearch
 
-Stack: Python 3.11 · FastAPI · PostgreSQL · pgvector · Sentence Transformers · scikit-learn · Docker Compose · Pytest
-Features
-- Hybrid retrieval with weighted score fusion and Reciprocal Rank Fusion (RRF).
-- Semantic embeddings from sentence-transformers/all-MiniLM-L6-v2 (384 dimensions).
-- PostgreSQL vector storage with pgvector; SQLite mode for local development.
-- Personalized recommendations based on views, likes and bookmarks, with optional domain filtering.
-- Persistent user profiles and interaction history; idempotent interaction writes using a composite primary key.
-- Popularity-based fallback for users without a usable preference profile.
-- Optional learned re-ranking using a scikit-learn logistic regression model.
-- FastAPI request validation, Swagger documentation and automated tests.
-- Offline evaluation tools for Recall@K and NDCG@K, including MovieLens 100K and BEIR SciFact benchmarks.
-Architecture
+**Hybrid semantic search and personalized recommendation engine**
+
+A Python backend that combines keyword-based retrieval with semantic vector search to discover relevant documents. The recommendation engine uses individual interaction history to deliver personalized content suggestions.
+
+![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+
+## Features
+
+- **Hybrid search:** BM25 keyword retrieval and dense vector similarity, combined using weighted score fusion or Reciprocal Rank Fusion (RRF).
+- **Semantic embeddings:** 384-dimensional document and query embeddings generated using `all-MiniLM-L6-v2`.
+- **Personalized recommendations:** Content-based ranking using views, likes and bookmarks, with previously interacted documents excluded.
+- **Persistent user history:** PostgreSQL-backed user profiles and idempotent interaction recording.
+- **Cold-start handling:** Popularity-based recommendations for users without a usable preference profile.
+- **Optional ML re-ranking:** Logistic regression with TF-IDF and lexical relevance features.
+- **Backend engineering:** Validated REST APIs, interactive Swagger documentation, automated tests and Docker Compose deployment.
+
+## Tech Stack
+
+| Component | Technology |
+| --- | --- |
+| Backend | Python 3.11, FastAPI, Pydantic |
+| Database | PostgreSQL, pgvector, SQLite (local development) |
+| Search | BM25, Sentence Transformers, cosine similarity, RRF |
+| Machine learning | scikit-learn, PyTorch (CPU) |
+| Testing and deployment | Pytest, Docker Compose |
+
+## System Architecture
+
 ```mermaid
 flowchart TD
-    A[Client / Swagger UI] --> B[FastAPI]
-    B --> C[BM25 index]
+    A[Client] --> B[FastAPI]
+    B --> C[BM25 retrieval]
     B --> D[Query embedding]
     D --> E[PostgreSQL / pgvector]
-    C --> F[Hybrid score fusion]
+    C --> F[Hybrid ranking]
     E --> F
-    F --> H[Ranked search results]
-    C --> G[Optional ML re-ranker of BM25 candidates]
-    G --> H
-    B --> I[User interaction store]
-    I --> J[Weighted user embedding]
-    J --> K[Cosine similarity and candidate filtering]
-    K --> L[Personalized recommendations]
+    F --> G[Search results]
+    C --> M[Optional ML re-ranking]
+    M --> G
+    B --> H[User interaction store]
+    H --> I[Weighted preference vector]
+    I --> J[Cosine similarity and filtering]
+    J --> K[Personalized recommendations]
 ```
-Search combines lexical and vector candidates using either normalized weighted scores or RRF. Recommendations use a separate content-based algorithm: each user profile is the weighted mean of embeddings of documents they have interacted with. Views, likes and bookmarks have weights 1, 3 and 4 respectively. Previously interacted documents are excluded, and candidates are ranked by cosine similarity. Users without a usable profile receive popularity-ranked results.
 
-The search vector store uses pgvector with an HNSW cosine-distance index in Docker mode. BM25 is computed in Python. The optional domain filter applies to personalized recommendations in memory; the search API does not currently expose SQL metadata filtering. Personalized ranking currently computes exact cosine similarities over in-memory document embeddings. It is not collaborative filtering or approximate nearest-neighbor recommendation retrieval.
-Quick start
-Prerequisites: Docker Desktop (or Docker Engine with Compose), Git, internet access for the initial dependency and embedding-model downloads.
+### Personalized Ranking
+
+The recommendation engine builds a user preference vector from the embeddings of documents the user has interacted with.
+
+| Interaction | Weight |
+| --- | ---: |
+| View | 1 |
+| Like | 3 |
+| Bookmark | 4 |
+
+Unseen documents are ranked by cosine similarity to the weighted preference vector. Optional domain filtering narrows the candidate set. Duplicate user-document-action combinations do not inflate interaction weights.
+
+The search pipeline uses pgvector with an HNSW index in Docker mode. Personalized ranking uses exact in-memory similarity scoring over document embeddings.
+
+## Getting Started
+
+**Prerequisites:** Git, Docker Desktop or Docker Engine with Compose, and an internet connection for the initial downloads.
+
+```bash
 git clone https://github.com/divyanshu7077/SemanticSearch.git
 cd SemanticSearch
 docker compose up --build
-The Dockerfile installs CPU-only PyTorch (2.9.1) on Python 3.11. Docker Compose starts the API and PostgreSQL with pgvector; no GPU is required. Open:
-- Swagger UI: http://localhost:8000/docs
-- Health check: http://localhost:8000/health
-- Example search: http://localhost:8000/search?q=machine%20learning&top_k=5
-The bundled demo corpus contains 440 generated documents. The local deployment has been exercised with PostgreSQL and the Sentence Transformers backend (440 documents loaded and hybrid search responses verified). An untrained optional re-ranker does not prevent standard search from working.
+```
 
-To stop the services, press Ctrl+C or run docker compose down. Named volumes retain database and model-cache data unless explicitly removed.
-REST API
-Method	Endpoint	Purpose
-GET	/health	Service, embedding and storage status
-GET	/search	Hybrid keyword and semantic retrieval
-GET	/recommend	Similar documents for a given doc_id
-POST	/users	Create an anonymous user profile
-POST	/interactions	Record a view, like or bookmark
-GET	/users/{user_id}/interactions	Read a user's interaction history
-GET	/users/{user_id}/recommendations	Personalized recommendations
+Docker Compose starts both the API and PostgreSQL. The container uses CPU-only PyTorch; a GPU is not required.
 
+| Service | URL |
+| --- | --- |
+| Swagger UI | [localhost:8000/docs](http://localhost:8000/docs) |
+| Health check | [localhost:8000/health](http://localhost:8000/health) |
+| Example search | [Machine learning](http://localhost:8000/search?q=machine%20learning&top_k=5) |
 
-Search example
-curl 'http://localhost:8000/search?q=machine%20learning&top_k=5&alpha=0.5&method=weighted'
-alpha controls the BM25 weight (1 = lexical scoring, 0 = vector scoring). Set method=rrf for rank fusion, which ignores alpha. Results expose the combined score, BM25 score and vector similarity separately.
-Personalized recommendation example
-Create a user:
+Stop the services with `docker compose down`.
+
+## REST API
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET | `/health` | Service and storage status |
+| GET | `/search` | Hybrid document retrieval |
+| GET | `/recommend` | Similar-document recommendations |
+| POST | `/users` | Create an anonymous user profile |
+| POST | `/interactions` | Record a view, like or bookmark |
+| GET | `/users/{user_id}/interactions` | Retrieve interaction history |
+| GET | `/users/{user_id}/recommendations` | Retrieve personalized recommendations |
+
+### Search Example
+
+```bash
+curl 'http://localhost:8000/search?q=machine%20learning&top_k=5'
+```
+
+The response includes ranked documents, combined scores, BM25 scores and vector similarity scores. The `alpha` parameter controls the BM25 weight in weighted fusion; `method=rrf` selects rank fusion instead.
+
+### Recommendation Example
+
+Create a user, record an interaction, and request recommendations. Replace `USER_ID` with the ID returned by the first command.
+
+```bash
 curl -X POST http://localhost:8000/users
-Copy the returned user_id. Replace USER_ID below with that value:
+
 curl -X POST http://localhost:8000/interactions \
   -H 'Content-Type: application/json' \
   -d '{"user_id":"USER_ID","doc_id":"technology-machine-learning-001","action":"like"}'
 
-curl 'http://localhost:8000/users/USER_ID/recommendations?top_k=5&domain=technology'
-The response includes strategy (personalized or popular) and ranked recommendations. Repeating an identical user-document-action combination does not duplicate it.
-Evaluation and testing
-The demo corpus and bundled evaluation judgments are synthetic. External benchmark runners are included to support separate, reproducible evaluation on real-world datasets; benchmark scores are not asserted here. The existing eval/results.json contains historical synthetic results from the upstream implementation, not a newly measured benchmark for this version.
-Dataset	Evaluation
-MovieLens 100K	Personalized ranking vs. popularity baseline using a chronological split
-BEIR SciFact	BM25 vs. vector search vs. RRF hybrid retrieval
+curl 'http://localhost:8000/users/USER_ID/recommendations?top_k=5'
+```
 
+## Evaluation and Testing
 
-Download and extract the datasets to data/real_benchmarks/ml-100k and data/real_benchmarks/scifact respectively, following their usage terms. For local evaluation and tests, install the dependencies in a Python 3.11 virtual environment as described in the [Implementation Guide](IMPLEMENTATION_GUIDE.md), then run:
-python eval/run_real_eval.py movielens data/real_benchmarks/ml-100k --k 10
-python eval/run_real_eval.py scifact data/real_benchmarks/scifact --k 10
+The bundled demonstration corpus contains **440 synthetic documents**. Local deployment with PostgreSQL, Sentence Transformer embeddings and hybrid search has been verified.
+
+The evaluation scripts support Recall@K and NDCG@K on the bundled synthetic dataset and the following external benchmarks:
+
+| Dataset | Evaluation task |
+| --- | --- |
+| [MovieLens 100K](https://grouplens.org/datasets/movielens/100k/) | Personalized ranking vs. popularity baseline |
+| [BEIR SciFact](https://github.com/beir-cellar/beir/wiki/Datasets-available) | BM25 vs. semantic vs. hybrid retrieval |
+
+External benchmark scores are generated by running the evaluation scripts; no unverified performance numbers are claimed. The bundled `eval/results.json` contains historical upstream synthetic results.
+
+After installing the local Python dependencies, run the test suite:
+
+```bash
 python -m pytest -q
-Recall@K measures relevant items retrieved; NDCG@K measures ranking quality with greater emphasis on higher positions. Tests cover retrieval, ranking metrics, persistence, recommendation behavior and API contracts.
+```
 
-To train the optional re-ranker locally:
-python scripts/generate_click_data.py
-python scripts/train_reranker.py
-Restart the API to load the trained model. The API returns HTTP 400 if re-ranking is requested before training. If using Docker, rebuild the image after training so that the model files are included. Training uses generated click data, not real production user interactions.
-Project structure
-src/semantic_search/
-    api.py                 FastAPI endpoints and application lifecycle
-    bm25.py                Lexical ranking
-    embeddings.py          Sentence Transformer encoding
-    hybrid_retriever.py   Weighted and RRF fusion
-    vector_store.py       pgvector and SQLite storage
-    personalization.py    Interaction persistence and user ranking
-    reranker.py           Optional learned ranking
-    metrics.py            Retrieval evaluation metrics
-scripts/                  Corpus and re-ranker utilities
-eval/                     Synthetic and external benchmark runners
-tests/                    Unit and API tests
-data/                     Bundled demonstration corpus
-models/                   Optional generated model artifacts
-Dockerfile                API container image
-docker-compose.yml        API and database services
-Scope and future work
-This is a local portfolio backend rather than a production service. Authentication and authorization, incremental indexing, recommendation time decay and scalable vector candidate retrieval for personalization are future improvements. The Compose configuration uses development database credentials and exposes database and API ports; do not expose the service publicly or store sensitive user data in it.
+The suite covers retrieval, ranking metrics, vector storage, user interactions and API contracts. See the [Implementation Guide](IMPLEMENTATION_GUIDE.md) for local setup, dataset evaluation and optional re-ranker training.
+
+## Project Structure
+
+```text
+SemanticSearch/
+├── src/semantic_search/
+│   ├── api.py                 # REST API and lifecycle
+│   ├── bm25.py                # Keyword retrieval
+│   ├── embeddings.py          # Text embeddings
+│   ├── hybrid_retriever.py    # Search fusion
+│   ├── vector_store.py        # Vector storage
+│   ├── personalization.py    # User history and ranking
+│   ├── reranker.py            # Optional ML re-ranking
+│   └── metrics.py             # Evaluation metrics
+├── data/                      # Demo corpus
+├── eval/                      # Benchmark scripts
+├── scripts/                   # Data generation and training
+├── tests/                     # Automated tests
+├── models/                    # Optional trained artifacts
+├── Dockerfile
+└── docker-compose.yml
+```
+
+## Future Improvements
+
+- Authentication and authorization for user-specific endpoints.
+- Scalable recommendation retrieval using vector indexes and incremental indexing.
+- Recency-aware user preferences and richer interaction signals.
+
+This backend is designed for local demonstration. Do not expose it publicly with its development credentials or store sensitive user data in it.
+
+---
+
+**Project extensions:** Persistent user interactions, personalized ranking, external benchmark runners and API containerization. Built on the open-source [semantic-search-recommendation-engine](https://github.com/sepfazeli/semantic-search-recommendation-engine). Original copyright and permissions are retained in [LICENSE](LICENSE).
