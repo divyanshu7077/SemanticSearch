@@ -168,5 +168,3 @@ SemanticSearch/
 This backend is designed for local demonstration. Do not expose it publicly with its development credentials or store sensitive user data in it.
 
 ---
-
-**Project extensions:** Persistent user interactions, personalized ranking, external benchmark runners and API containerization. Built on the open-source [semantic-search-recommendation-engine](https://github.com/sepfazeli/semantic-search-recommendation-engine). Original copyright and permissions are retained in [LICENSE](LICENSE).
